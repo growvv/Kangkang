@@ -1,0 +1,7 @@
+# YOLOv8 数据配置：只识别一类 "mask"
+path: ./dataset
+train: images/train
+val: images/val
+
+names:
+  0: mask

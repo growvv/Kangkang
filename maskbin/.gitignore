@@ -1,0 +1,10 @@
+# 密钥和本地配置（不要提交到 git）
+.env
+*.db
+
+# Python
+__pycache__/
+*.pyc
+
+# 模型权重
+*.pt
