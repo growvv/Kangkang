@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>康康智能口罩回收垃圾桶</title>
+  <script src="https://cdn.staticfile.org/echarts/5.4.3/echarts.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1f2d3d;
+      --muted: #7a8aa0;
+      --green: #2e9e5b;
+      --amber: #e6a23c;
+      --red: #d32f2f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    header { margin-bottom: 20px; }
+    header h1 { font-size: 22px; }
+    header p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+    .card .label { font-size: 13px; color: var(--muted); }
+    .card .value { font-size: 30px; font-weight: 700; margin-top: 8px; }
+    .card .value.unit { font-size: 16px; font-weight: 500; color: var(--muted); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+    @media (max-width: 760px) { .row { grid-template-columns: 1fr; } }
+    .capacity-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+    .capacity-head .pct { font-size: 34px; font-weight: 700; }
+    .bar { height: 22px; background: #eef1f5; border-radius: 11px; overflow: hidden; }
+    .bar > span { display: block; height: 100%; border-radius: 11px; transition: width .5s, background .5s; }
+    .meta { margin-top: 14px; font-size: 13px; color: var(--muted); }
+    .badge {
+      display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .badge.ok { background: #e8f5ee; color: var(--green); }
+    .badge.full { background: #fdeaea; color: var(--red); }
+    .badge.notify { background: #fdeaea; color: var(--red); }
+    .badge.clear { background: #e8f5ee; color: var(--green); }
+    .badge.reset { background: #eef1f5; color: var(--muted); }
+    .timeline { list-style: none; margin-top: 12px; max-height: 260px; overflow-y: auto; }
+    .timeline li { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #eef1f5; font-size: 13px; }
+    .timeline .t { color: var(--muted); white-space: nowrap; }
+    #chart { width: 100%; height: 320px; }
+    #hourlyChart, #ratioChart { width: 100%; height: 280px; }
+    button {
+      border: 1px solid #d0d7e0; background: #fff; color: var(--text);
+      padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    }
+    button:hover { border-color: var(--red); color: var(--red); }
+    .actions { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+    button.primary { background: #3a7afe; border-color: #3a7afe; color: #fff; }
+    button.primary:hover { background: #2f68e0; border-color: #2f68e0; color: #fff; }
+    button.danger { color: var(--red); border-color: #f0c4c4; }
+    button.danger:hover { background: var(--red); border-color: var(--red); color: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>康康 · 智能口罩回收垃圾桶</h1>
+    <p>数据每 5 秒自动刷新 · 快满时通过 QQ 邮箱自动通知</p>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">累计回收口罩</div>
+      <div class="value" id="totalMasks">--</div>
+    </div>
+    <div class="card">
+      <div class="label">今日回收口罩</div>
+      <div class="value" id="todayMasks">--</div>
+    </div>
+    <div class="card">
+      <div class="label">累计识别总数</div>
+      <div class="value" id="totalItems">--</div>
+    </div>
+    <div class="card">
+      <div class="label">最近测距</div>
+      <div class="value" id="lastDistance">--</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <div class="capacity-head">
+        <span class="label">当前容量</span>
+        <span class="pct" id="capPct">--</span>
+      </div>
+      <div class="bar"><span id="capBar" style="width:0; background: var(--green);"></span></div>
+      <div class="meta">
+        状态：<span class="badge ok" id="statusBadge">正常运行</span>
+      </div>
+      <div class="actions">
+        <button class="primary" onclick="addMask()">投放口罩 +1</button>
+        <button onclick="clearBin()">已清运，重置提醒</button>
+        <button class="danger" onclick="resetData()">清空数据</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="label">回收趋势</div>
+      <div id="chart"></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <div class="label">今日分时投放</div>
+      <div id="hourlyChart"></div>
+    </div>
+    <div class="card">
+      <div class="label">口罩 / 其他垃圾占比</div>
+      <div id="ratioChart"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <div class="label">通知 / 清运记录</div>
+    <ul id="logList" class="timeline"><li class="detail" style="color:var(--muted)">加载中…</li></ul>
+  </div>
+
+  <script>
+    let chart = echarts.init(document.getElementById('chart'));
+    let hourlyChart = echarts.init(document.getElementById('hourlyChart'));
+    let ratioChart = echarts.init(document.getElementById('ratioChart'));
+
+    function barColor(pct) {
+      if (pct >= 90) return 'var(--red)';
+      if (pct >= 70) return 'var(--amber)';
+      return 'var(--green)';
+    }
+
+    function renderChart(history) {
+      const times = [];
+      const masks = [];
+      const levels = [];
+      let cum = 0;
+      for (const e of history) {
+        const t = (e.ts || '').slice(11, 16);  // HH:MM
+        times.push(t);
+        if (e.kind === 'mask') { cum += 1; }
+        masks.push(cum);
+        levels.push(e.distance_cm == null ? null : Math.round(capPctFromDist(e.distance_cm)));
+      }
+      chart.setOption({
+        tooltip: { trigger: 'axis' },
+        legend: { data: ['累计口罩数', '容量%'] },
+        grid: { left: 50, right: 50, top: 40, bottom: 30 },
+        xAxis: { type: 'category', data: times, boundaryGap: false },
+        yAxis: [
+          { type: 'value', name: '口罩数', minInterval: 1 },
+          { type: 'value', name: '容量%', min: 0, max: 100 }
+        ],
+        series: [
+          { name: '累计口罩数', type: 'line', step: 'end', data: masks,
+            lineStyle: { color: '#3a7afe' }, itemStyle: { color: '#3a7afe' } },
+          { name: '容量%', type: 'line', data: levels, yAxisIndex: 1, connectNulls: true,
+            lineStyle: { color: '#e6a23c' }, itemStyle: { color: '#e6a23c' } }
+        ]
+      });
+    }
+
+    function capPctFromDist(d) {
+      // 与后端一致的换算（前端仅用于画图，读取后端的默认标定）
+      const EMPTY = 50, FULL = 10;
+      return Math.max(0, Math.min(100, (EMPTY - d) / (EMPTY - FULL) * 100));
+    }
+
+    function renderLogs(logs) {
+      const el = document.getElementById('logList');
+      if (!logs || !logs.length) {
+        el.innerHTML = '<li class="detail" style="color:var(--muted)">暂无记录</li>';
+        return;
+      }
+      const label = { notify: '快满通知', clear: '清运', reset: '清空数据' };
+      el.innerHTML = logs.map(l => `
+        <li>
+          <span class="t">${(l.ts || '').slice(5, 16)}</span>
+          <span class="badge ${l.action}">${label[l.action] || l.action}</span>
+          <span class="detail">${l.detail || ''}</span>
+        </li>
+      `).join('');
+    }
+
+    function renderHourly(hourly) {
+      hourlyChart.setOption({
+        tooltip: { trigger: 'axis' },
+        grid: { left: 40, right: 20, top: 30, bottom: 30 },
+        xAxis: {
+          type: 'category',
+          data: hourly.hours.map(h => h + '时'),
+          axisLabel: { interval: 2 }
+        },
+        yAxis: { type: 'value', name: '口罩数', minInterval: 1 },
+        series: [{
+          name: '投放量', type: 'bar', data: hourly.counts,
+          itemStyle: { color: '#3a7afe', borderRadius: [4, 4, 0, 0] },
+          barMaxWidth: 16
+        }]
+      });
+    }
+
+    function renderRatio(s) {
+      ratioChart.setOption({
+        tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+        legend: { bottom: 0 },
+        series: [{
+          type: 'pie',
+          radius: ['45%', '70%'],
+          label: { formatter: '{b}\n{c}' },
+          data: [
+            { value: s.total_masks, name: '口罩', itemStyle: { color: '#3a7afe' } },
+            { value: s.total_others, name: '其他垃圾', itemStyle: { color: '#e6a23c' } }
+          ]
+        }]
+      });
+    }
+
+    async function refresh() {
+      try {
+        const [s, h, logs, hourly] = await Promise.all([
+          fetch('/api/summary').then(r => r.json()),
+          fetch('/api/history?limit=500').then(r => r.json()),
+          fetch('/api/logs?limit=30').then(r => r.json()),
+          fetch('/api/hourly').then(r => r.json())
+        ]);
+        document.getElementById('totalMasks').textContent = s.total_masks;
+        document.getElementById('todayMasks').textContent = s.today_masks;
+        document.getElementById('totalItems').textContent = s.total_items;
+        document.getElementById('lastDistance').innerHTML =
+          (s.last_distance_cm == null ? '--' : s.last_distance_cm + '<span class="unit"> cm</span>');
+
+        const pct = s.capacity_percent == null ? 0 : Math.round(s.capacity_percent);
+        document.getElementById('capPct').textContent = s.capacity_percent == null ? '--' : pct + '%';
+        document.getElementById('capBar').style.width = (s.capacity_percent == null ? 0 : pct) + '%';
+        document.getElementById('capBar').style.background = barColor(pct);
+
+        const badge = document.getElementById('statusBadge');
+        if (s.notified) {
+          badge.textContent = '快满警告已发送';
+          badge.className = 'badge full';
+        } else if (s.capacity_percent != null && s.capacity_percent >= s.full_threshold) {
+          badge.textContent = '快满';
+          badge.className = 'badge full';
+        } else {
+          badge.textContent = '正常运行';
+          badge.className = 'badge ok';
+        }
+        renderChart(h);
+        renderLogs(logs);
+        renderHourly(hourly);
+        renderRatio(s);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function addMask() {
+      await fetch('/api/add_mask', { method: 'POST' });
+      refresh();
+    }
+
+    async function clearBin() {
+      await fetch('/api/clear', { method: 'POST' });
+      refresh();
+    }
+
+    async function resetData() {
+      if (!confirm('确定清空所有数据吗？此操作不可恢复。')) return;
+      await fetch('/api/reset', { method: 'POST' });
+      refresh();
+    }
+
+    refresh();
+    setInterval(refresh, 5000);
+    window.addEventListener('resize', () => {
+      chart.resize();
+      hourlyChart.resize();
+      ratioChart.resize();
+    });
+  </script>
+</body>
+</html>
